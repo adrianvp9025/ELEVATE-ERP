@@ -1,0 +1,68 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper function to check user roles
+    function hasRole(roles) {
+      return request.auth != null && request.auth.token.role in roles;
+    }
+
+    // Helper function to check ownership
+    function isOwner(empresaId) {
+      return request.auth != null && request.auth.token.empresaId == empresaId;
+    }
+
+    // Main company data, generally read-only for clients, editable by admins
+    match /empresas/{empresaId} {
+      allow read: if isOwner(empresaId);
+      allow write: if hasRole(['super_admin']); // Only super admins can edit company details
+      
+      // Subcollections
+      
+      // Process Templates are only manageable by admins
+      match /plantillasProcesos/{templateId} {
+        allow read: if isOwner(empresaId) && hasRole(['super_admin', 'admin_regional']);
+        allow write: if isOwner(empresaId) && hasRole(['super_admin', 'admin_regional']);
+        
+        match /versiones/{versionId} {
+           allow read: if isOwner(empresaId) && hasRole(['super_admin', 'admin_regional']);
+           // Writes go through server actions, direct client writes disabled.
+           allow write: if false; 
+        }
+      }
+
+      // Process Instances (Audits, Checklists, etc.) are read-only for most.
+      // All mutations must go through secure server actions.
+      match /dynamicProcessInstances/{instanceId} {
+        allow read: if isOwner(empresaId);
+        // Direct creation/update/delete is blocked to enforce business logic via server actions.
+        // Server actions will check for specific permissions (e.g., is the user the responsible for the current step?).
+        allow create, update, delete: if false;
+      }
+
+      // Users can be read by any authenticated user within the company
+      match /usuarios/{userId} {
+        allow read: if isOwner(empresaId);
+        // Only admins can modify user roles and statuses
+        allow write: if isOwner(empresaId) && hasRole(['super_admin', 'admin_regional']);
+      }
+      
+      // Orders can be read by anyone in the company, but only edited by admins
+      match /ORDENES_PRODUCCION/{ordenId} {
+          allow read: if isOwner(empresaId);
+          allow write: if isOwner(empresaId) && hasRole(['super_admin', 'admin_regional']);
+      }
+      
+      match /ORDENES_INSTALACION/{ordenId} {
+          allow read: if isOwner(empresaId);
+          allow write: if isOwner(empresaId) && hasRole(['super_admin', 'admin_regional']);
+      }
+      
+       match /ORDENES_MANTENIMIENTO/{ordenId} {
+          allow read: if isOwner(empresaId);
+          allow write: if isOwner(empresaId) && hasRole(['super_admin', 'admin_regional', 'tecnico']);
+      }
+    }
+  }
+}
